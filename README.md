@@ -1,137 +1,89 @@
-About Samba
-===========
+# UniSaaS.UniCORE.Samba
 
-Samba is the standard Windows interoperability suite of
-programs for Linux and Unix.
-Samba is Free Software licensed under the GNU General Public License and
-the Samba project is a member of the Software Freedom Conservancy.
-Since 1992, Samba has provided secure, stable and fast file and print services
-for all clients using the SMB/CIFS protocol, such as all versions of DOS
-and Windows, OS/2, Linux and many others.
-Samba is an important component to seamlessly integrate Linux/Unix Servers and
-Desktops into Active Directory environments. It can function both as a
-domain controller or as a regular domain member.
+**SCAFFOLD-ANCHOR repository — initial scaffold 2026-06-04.**
 
+Full scaffolding, upstream-fork integration, and source-code work all pending a fresh dedicated kickoff arc. This initial commit exists to lock the repository's identity, licence position, and place in the UniCORE Sanity Check fleet so the work cannot be forgotten.
 
-For the AD DC implementation a full HOWTO is provided at:
-      https://wiki.samba.org/index.php/Samba4/HOWTO
+Author: **Bryan Fred, Unitek Systems Limited, Bedford, United Kingdom.**
+First commit: **2026-06-04 17:45 UTC.**
 
-Community guidelines can be read at:
-      https://wiki.samba.org/index.php/How_to_do_Samba:_Nicely
+---
 
-This software is freely distributable under the GNU public license, a
-copy of which you should have received with this software (in a file
-called COPYING).
+## What this repository is
 
+`bryanunitek/UniSaaS.UniCORE.Samba` is the **Samba** family member: SaaS-deployment-shape public gift surface. Documentation today; source code at certification.
 
+**Family purpose:** Open-source SMB/CIFS file sharing — Windows-network-compatible file access for UniCORE.GVB.
 
-CONTRIBUTIONS
-=============
+**Deployment shape:** This is the **SaaS-shape** member of the family. It tracks the same upstream codebase as [`UniCORE.Samba`](https://github.com/bryanunitek/UniCORE.Samba) (on-prem shape) but carries SaaS-specific configuration, multi-tenant isolation patterns, and cloud-native deployment artefacts.
 
-Please see https://wiki.samba.org/index.php/Contribute
-for detailed set-by-step instructions on how to submit a patch
-for Samba via GitLab.
+---
 
-Samba's GitLab mirror is at https://gitlab.com/samba-team/samba
+## Upstream
 
-OUR CONTRIBUTORS
-================
+- **Upstream project:** https://github.com/samba-team/samba
+- **Upstream licence:** GPL-3.0
+- **Our relationship:** Fork-and-extend. Upstream codebase is consumed verbatim under its original licence; our additions sit on top under the same copyleft licence (code) and CC BY 4.0 (docs).
 
-See https://www.samba.org/samba/team/ for details of the Samba Team,
-as well as details of all those currently active in Samba development.
+The merge discipline that governs how this repository absorbs upstream changes is documented in [`UPSTREAM-MERGE-DISCIPLINE.md`](UPSTREAM-MERGE-DISCIPLINE.md).
 
-If you like a particular feature then look through the git change-log
-(on the web at https://gitweb.samba.org/?p=samba.git;a=summary) and see
-who added it, then send them an email.
+---
 
-Remember that free software of this kind lives or dies by the response
-we get. If no one tells us they like it then we'll probably move onto
-something else.
+## Platforms
 
+Windows · Linux · macOS · iOS · Android
 
-MORE INFO
-=========
+---
 
-DOCUMENTATION
--------------
+## Family — the four-repo pattern
 
-There is quite a bit of documentation included with the package,
-including man pages and the wiki at https://wiki.samba.org
+UniCORE.Samba is published as a **four-repo family**:
 
-If you would like to help with our documentation, please contribute
-that improved content to the wiki, we are moving as much content there
-as possible.
+- `bryanunitek/UniCORE.Samba` — public on-prem-deployment-shape gift surface
+- `bryanunitek/UniSaaS.UniCORE.Samba` — public SaaS-deployment-shape gift surface ← **this repo**
+- `bryanunitek/UniCORE.Samba-Claw` (private) — on-prem-shape working repository
+- `bryanunitek/UniSaaS.UniCORE.Samba-Claw` (private) — SaaS-shape working repository
 
+---
 
-MAILING LIST
-------------
+## Status
 
-Please do NOT send subscription/unsubscription requests to the lists!
+**SCAFFOLD-ANCHOR** as of 2026-06-04. See [`STATUS.md`](STATUS.md) for the full status breakdown.
 
-There is a mailing list for discussion of Samba.  For details go to
-<https://lists.samba.org/> or send mail to <samba-subscribe@lists.samba.org>
+---
 
-There is also an announcement mailing list where new versions are
-announced.  To subscribe go to <https://lists.samba.org/> or send mail
-to <samba-announce-subscribe@lists.samba.org>.  All announcements also
-go to the samba list, so you only need to be on one.
+## Files in this scaffold commit
 
-For details of other Samba mailing lists and for access to archives, see
-<https://lists.samba.org/>
+- [`README.md`](README.md) — this file
+- [`LICENSE.md`](LICENSE.md) — UniCORE additions licence
+- [`STATUS.md`](STATUS.md) — scaffold-anchor status
+- [`UPSTREAM-MERGE-DISCIPLINE.md`](UPSTREAM-MERGE-DISCIPLINE.md) — canonical merge discipline
+- [`AI-AUTHORSHIP.md`](AI-AUTHORSHIP.md) — AI authorship disclosure
 
+---
 
-MAILING LIST ETIQUETTE
-----------------------
+## Related repositories — UniCORE programme
 
-A few tips when submitting to this or any mailing list.
+**Foundation triad (gift, public, CC BY 4.0):**
+- [`UniVERSE`](https://github.com/bryanunitek/UniVERSE) — programme
+- [`TrueAI`](https://github.com/bryanunitek/TrueAI) — Foundation (Nine Invariants)
+- [`UniCORE-AI`](https://github.com/bryanunitek/UniCORE-AI) — reference architecture (12 Levels)
 
-1. Make your subject short and descriptive. Avoid the words "help" or
-   "Samba" in the subject. The readers of this list already know that
-   a) you need help, and b) you are writing about samba (of course,
-   you may need to distinguish between Samba PDC and other file
-   sharing software). Avoid phrases such as "what is" and "how do
-   i". Some good subject lines might look like "Slow response with
-   Excel files" or "Migrating from Samba PDC to NT PDC".
+**Implementation reference (deployment-shape pair):**
+- [`UniCORE`](https://github.com/bryanunitek/UniCORE) — on-prem-shape
+- [`UniSaaS.UniCORE`](https://github.com/bryanunitek/UniSaaS.UniCORE) — SaaS-shape
 
-2. If you include the original message in your reply, trim it so that
-   only the relevant lines, enough to establish context, are
-   included. Chances are (since this is a mailing list) we've already
-   read the original message.
+**Substrate-services layer (deployment-shape pair):**
+- [`UniCORE.GVB`](https://github.com/bryanunitek/UniCORE.GVB) — on-prem-shape
+- [`UniSaaS.UniCORE.GVB`](https://github.com/bryanunitek/UniSaaS.UniCORE.GVB) — SaaS-shape
 
-3. Trim irrelevant headers from the original message in your
-   reply. All we need to see is a) From, b) Date, and c) Subject. We
-   don't even really need the Subject, if you haven't changed
-   it. Better yet is to just preface the original message with "On
-   [date] [someone] wrote:".
+---
 
-4. Please don't reply to or argue about spam, spam filters or viruses
-   on any Samba lists. We do have a spam filtering system that is
-   working quite well thank you very much but occasionally unwanted
-   messages slip through. Deal with it.
+## Contact
 
-5. Never say "Me too." It doesn't help anyone solve the
-   problem. Instead, if you ARE having the same problem, give more
-   information. Have you seen something that the other writer hasn't
-   mentioned, which may be helpful?
+- **Public discussion:** [GitHub Discussions](https://github.com/bryanunitek/UniSaaS.UniCORE.Samba/discussions)
+- **Private contact / connection request:** [LinkedIn — Bryan Fred](https://www.linkedin.com/in/bryan-fred-02209753/)
 
-6. If you ask about a problem, then come up with the solution on your
-   own or through another source, by all means post it. Someone else
-   may have the same problem and is waiting for an answer, but never
-   hears of it.
+---
 
-7. Give as much *relevant* information as possible such as Samba
-   release number, OS, kernel version, etc...
-
-8. RTFM. Google.
-
-
-WEBSITE
--------
-
-A Samba website has been setup with lots of useful info. Connect to:
-
-https://www.samba.org/
-
-As well as general information and documentation, this also has searchable
-archives of the mailing list and links to other useful resources such as
-the wiki.
+*Author: Bryan Fred, Unitek Systems Limited, Bedford, United Kingdom. Public. Given, not sold. Irrevocable.*
