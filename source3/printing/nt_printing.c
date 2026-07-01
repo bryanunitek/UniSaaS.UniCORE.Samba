@@ -963,12 +963,11 @@ static int file_version_is_newer(connection_struct *conn,
 /****************************************************************************
 Determine the correct cVersion associated with an architecture and driver
 ****************************************************************************/
-static WERROR get_correct_cversion(
-	const struct auth_session_info *session_info,
-	const char *architecture,
-	const char *driverpath_in,
-	const char *driver_directory,
-	int *_cversion)
+static uint32_t get_correct_cversion(const struct auth_session_info *session_info,
+				   const char *architecture,
+				   const char *driverpath_in,
+				   const char *driver_directory,
+				   WERROR *perr)
 {
 	TALLOC_CTX *frame = talloc_stackframe();
 	const struct loadparm_substitution *lp_sub =
@@ -978,7 +977,7 @@ static WERROR get_correct_cversion(
 	struct smb_filename *smb_fname = NULL;
 	files_struct      *fsp = NULL;
 	struct files_struct *dirfsp = NULL;
-	struct conn_wrap *w = NULL;
+	struct conn_struct_tos *c = NULL;
 	connection_struct *conn = NULL;
 	char *printdollar = NULL;
 	char *printdollar_path = NULL;
@@ -986,38 +985,43 @@ static WERROR get_correct_cversion(
 	int printdollar_snum;
 	uint32_t major, minor;
 	int ret;
-	WERROR werr = WERR_OK;
-	bool became_user = false;
+
+	*perr = WERR_INVALID_PARAMETER;
 
 	/* If architecture is Windows 95/98/ME, the version is always 0. */
 	if (strcmp(architecture, SPL_ARCH_WIN40) == 0) {
-		DBG_DEBUG("Driver is Win9x, cversion = 0\n");
-		cversion = 0;
-		goto done;
+		DEBUG(10,("get_correct_cversion: Driver is Win9x, cversion = 0\n"));
+		*perr = WERR_OK;
+		TALLOC_FREE(frame);
+		return 0;
 	}
 
 	/* If architecture is Windows x64, the version is always 3. */
 	if (strcmp(architecture, SPL_ARCH_X64) == 0 ||
 		strcmp(architecture, SPL_ARCH_ARM64) == 0) {
-		DBG_DEBUG("this architecture must be, cversion = 3\n");
-		cversion = 3;
-		goto done;
+		DBG_DEBUG("get_correct_cversion: this architecture must be, cversion = 3\n");
+		*perr = WERR_OK;
+		TALLOC_FREE(frame);
+		return 3;
 	}
 
 	printdollar_snum = find_service(frame, "print$", &printdollar);
 	if (!printdollar) {
-		werr = WERR_NOT_ENOUGH_MEMORY;
-		goto done;
+		*perr = WERR_NOT_ENOUGH_MEMORY;
+		TALLOC_FREE(frame);
+		return -1;
 	}
 	if (printdollar_snum == -1) {
-		werr = WERR_BAD_NET_NAME;
-		goto done;
+		*perr = WERR_BAD_NET_NAME;
+		TALLOC_FREE(frame);
+		return -1;
 	}
 
 	printdollar_path = lp_path(frame, lp_sub, printdollar_snum);
 	if (printdollar_path == NULL) {
-		werr = WERR_NOT_ENOUGH_MEMORY;
-		goto done;
+		*perr = WERR_NOT_ENOUGH_MEMORY;
+		TALLOC_FREE(frame);
+		return -1;
 	}
 
 	working_dir = talloc_asprintf(frame,
@@ -1035,34 +1039,32 @@ static WERROR get_correct_cversion(
 					      driver_directory);
 	}
 
-	nt_status = create_conn_struct_chdir(talloc_tos(),
-					     global_messaging_context(),
-					     printdollar_snum,
-					     working_dir,
-					     session_info,
-					     &w);
+	nt_status = create_conn_struct_tos_cwd(global_messaging_context(),
+					       printdollar_snum,
+					       working_dir,
+					       session_info,
+					       &c);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_ERR("create_conn_struct returned %s\n",
-			nt_errstr(nt_status));
-		werr = ntstatus_to_werror(nt_status);
-		goto done;
+		DEBUG(0,("get_correct_cversion: create_conn_struct "
+			 "returned %s\n", nt_errstr(nt_status)));
+		*perr = ntstatus_to_werror(nt_status);
+		TALLOC_FREE(frame);
+		return -1;
 	}
-	conn = conn_wrap_connection(w);
+	conn = c->conn;
 
 	nt_status = set_conn_force_user_group(conn, printdollar_snum);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_ERR("failed set force user / group: %s\n",
-			nt_errstr(nt_status));
-		werr = ntstatus_to_werror(nt_status);
-		goto done;
+		DEBUG(0, ("failed set force user / group\n"));
+		*perr = ntstatus_to_werror(nt_status);
+		goto error_free_conn;
 	}
 
 	if (!become_user_without_service_by_session(conn, session_info)) {
-		DBG_ERR("failed to become user\n");
-		werr = WERR_ACCESS_DENIED;
-		goto done;
+		DEBUG(0, ("failed to become user\n"));
+		*perr = WERR_ACCESS_DENIED;
+		goto error_free_conn;
 	}
-	became_user = true;
 
 	/*
 	 * We switch to the directory where the driver files are located,
@@ -1073,8 +1075,8 @@ static WERROR get_correct_cversion(
 					&dirfsp,
 					&smb_fname);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		werr = ntstatus_to_werror(nt_status);
-		goto done;
+		*perr = ntstatus_to_werror(nt_status);
+		goto error_exit;
 	}
 
 	nt_status = SMB_VFS_CREATE_FILE(
@@ -1098,22 +1100,22 @@ static WERROR get_correct_cversion(
 		NULL, NULL);				/* create context */
 
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_NOTICE("Can't open file [%s]: %s\n",
-			   smb_fname_str_dbg(smb_fname),
-			   nt_errstr(nt_status));
-		werr = WERR_ACCESS_DENIED;
-		goto done;
+		DEBUG(3,("get_correct_cversion: Can't open file [%s], errno = "
+			 "%d\n", smb_fname_str_dbg(smb_fname), errno));
+		*perr = WERR_ACCESS_DENIED;
+		goto error_exit;
 	}
 
 	ret = get_file_version(fsp, smb_fname->base_name, &major, &minor);
 	if (ret == -1) {
-		werr = WERR_INVALID_PARAMETER;
-		goto done;
+		*perr = WERR_INVALID_PARAMETER;
+		goto error_exit;
 	} else if (!ret) {
-		DBG_INFO("Version info not found [%s]\n",
-			 smb_fname_str_dbg(smb_fname));
-		werr = WERR_INVALID_PARAMETER;
-		goto done;
+		DEBUG(6,("get_correct_cversion: Version info not "
+			 "found [%s]\n",
+			 smb_fname_str_dbg(smb_fname)));
+		*perr = WERR_INVALID_PARAMETER;
+		goto error_exit;
 	}
 
 	/*
@@ -1130,32 +1132,33 @@ static WERROR get_correct_cversion(
 		break;
 
 	default:
-		DBG_INFO("cversion invalid [%s]  cversion = %d\n",
+		DEBUG(6,("get_correct_cversion: cversion "
+			 "invalid [%s]  cversion = %d\n",
 			 smb_fname_str_dbg(smb_fname),
-			 cversion);
-		werr = WERR_INVALID_PARAMETER;
-		goto done;
+			 cversion));
+		goto error_exit;
 	}
 
-	DBG_DEBUG("Version info found [%s] major = 0x%x  minor = 0x%x "
-		  "cversion = %d\n",
-		  smb_fname_str_dbg(smb_fname),
-		  major,
-		  minor,
-		  cversion);
+	DEBUG(10,("get_correct_cversion: Version info found [%s] major"
+		  " = 0x%x  minor = 0x%x\n",
+		  smb_fname_str_dbg(smb_fname), major, minor));
 
-done:
-	if (became_user) {
-		unbecome_user_without_service();
-	}
+	DEBUG(10,("get_correct_cversion: Driver file [%s] cversion = %d\n",
+		  smb_fname_str_dbg(smb_fname), cversion));
+	*perr = WERR_OK;
+
+ error_exit:
+	unbecome_user_without_service();
+ error_free_conn:
 	if (fsp != NULL) {
 		close_file_free(NULL, &fsp, NORMAL_CLOSE);
 	}
-
-	*_cversion = cversion;
+	if (!W_ERROR_IS_OK(*perr)) {
+		cversion = -1;
+	}
 
 	TALLOC_FREE(frame);
-	return werr;
+	return cversion;
 }
 
 /****************************************************************************
@@ -1182,7 +1185,7 @@ static WERROR clean_up_driver_struct_level(TALLOC_CTX *mem_ctx,
 					   const char **driver_directory)
 {
 	const char *short_architecture;
-	int i, cversion;
+	int i;
 	WERROR err;
 
 	if (!*driver_path || !*data_file) {
@@ -1268,16 +1271,16 @@ static WERROR clean_up_driver_struct_level(TALLOC_CTX *mem_ctx,
 	 *	NT2K: cversion=3
 	 */
 
-	err = get_correct_cversion(session_info,
-				   short_architecture,
-				   *driver_path,
-				   *driver_directory,
-				   &cversion);
-	if (W_ERROR_IS_OK(err)) {
-		*version = cversion;
+	*version = get_correct_cversion(session_info,
+					short_architecture,
+					*driver_path,
+					*driver_directory,
+					&err);
+	if (*version == -1) {
+		return err;
 	}
 
-	return err;
+	return WERR_OK;
 }
 
 /****************************************************************************
@@ -1472,7 +1475,7 @@ WERROR move_driver_to_download_area(const struct auth_session_info *session_info
 	struct files_struct *dirfsp = NULL;
 	struct smb_filename *smb_dname = NULL;
 	char *new_dir = NULL;
-	struct conn_wrap *w = NULL;
+	struct conn_struct_tos *c = NULL;
 	connection_struct *conn = NULL;
 	NTSTATUS nt_status;
 	int i;
@@ -1480,7 +1483,6 @@ WERROR move_driver_to_download_area(const struct auth_session_info *session_info
 	char *printdollar = NULL;
 	int printdollar_snum;
 	WERROR err = WERR_OK;
-	bool became_user = false;
 
 	switch (r->level) {
 	case 3:
@@ -1495,56 +1497,53 @@ WERROR move_driver_to_download_area(const struct auth_session_info *session_info
 		driver = &converted_driver;
 		break;
 	default:
-		DBG_ERR("Unknown info level (%" PRIu32 ")\n", r->level);
-		err = WERR_INVALID_LEVEL;
-		goto err_exit;
+		DEBUG(0,("move_driver_to_download_area: Unknown info level (%u)\n", (unsigned int)r->level));
+		TALLOC_FREE(frame);
+		return WERR_INVALID_LEVEL;
 	}
 
 	short_architecture = get_short_archi(driver->architecture);
 	if (!short_architecture) {
-		err = WERR_UNKNOWN_PRINTER_DRIVER;
-		goto err_exit;
+		TALLOC_FREE(frame);
+		return WERR_UNKNOWN_PRINTER_DRIVER;
 	}
 
 	printdollar_snum = find_service(frame, "print$", &printdollar);
 	if (!printdollar) {
-		err = WERR_NOT_ENOUGH_MEMORY;
-		goto err_exit;
+		TALLOC_FREE(frame);
+		return WERR_NOT_ENOUGH_MEMORY;
 	}
 	if (printdollar_snum == -1) {
-		err = WERR_BAD_NET_NAME;
-		goto err_exit;
+		TALLOC_FREE(frame);
+		return WERR_BAD_NET_NAME;
 	}
 
-	nt_status = create_conn_struct_chdir(talloc_tos(),
-					     global_messaging_context(),
-					     printdollar_snum,
-					     lp_path(frame,
-						     lp_sub,
-						     printdollar_snum),
-					     session_info,
-					     &w);
+	nt_status = create_conn_struct_tos_cwd(global_messaging_context(),
+					       printdollar_snum,
+					       lp_path(frame, lp_sub, printdollar_snum),
+					       session_info,
+					       &c);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_ERR("create_conn_struct returned %s\n",
-			nt_errstr(nt_status));
+		DEBUG(0,("move_driver_to_download_area: create_conn_struct "
+			 "returned %s\n", nt_errstr(nt_status)));
 		err = ntstatus_to_werror(nt_status);
-		goto err_exit;
+		TALLOC_FREE(frame);
+		return err;
 	}
-	conn = conn_wrap_connection(w);
+	conn = c->conn;
 
 	nt_status = set_conn_force_user_group(conn, printdollar_snum);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_ERR("failed set force user / group\n");
+		DEBUG(0, ("failed set force user / group\n"));
 		err = ntstatus_to_werror(nt_status);
-		goto err_exit;
+		goto err_free_conn;
 	}
 
 	if (!become_user_without_service_by_session(conn, session_info)) {
-		DBG_ERR("failed to become user\n");
+		DEBUG(0, ("failed to become user\n"));
 		err = WERR_ACCESS_DENIED;
-		goto err_exit;
+		goto err_free_conn;
 	}
-	became_user = true;
 
 	new_dir = talloc_asprintf(frame,
 				"%s/%d",
@@ -1560,13 +1559,13 @@ WERROR move_driver_to_download_area(const struct auth_session_info *session_info
 		goto err_exit;
 	}
 
-	DBG_INFO("Creating first directory: %s\n", smb_dname->base_name);
+	DEBUG(5,("Creating first directory: %s\n", smb_dname->base_name));
 
 	nt_status = create_directory(conn, NULL, dirfsp, smb_dname);
 	if (!NT_STATUS_IS_OK(nt_status)
 	 && !NT_STATUS_EQUAL(nt_status, NT_STATUS_OBJECT_NAME_COLLISION)) {
-		DBG_ERR("failed to create driver destination directory: %s\n",
-			nt_errstr(nt_status));
+		DEBUG(0, ("failed to create driver destination directory: %s\n",
+			  nt_errstr(nt_status)));
 		err = ntstatus_to_werror(nt_status);
 		goto err_exit;
 	}
@@ -1588,7 +1587,7 @@ WERROR move_driver_to_download_area(const struct auth_session_info *session_info
 	 * done is appropriate... later JRR
 	 */
 
-	DBG_INFO("Moving files now !\n");
+	DEBUG(5,("Moving files now !\n"));
 
 	if ((driver->driver_path != NULL) && (driver->driver_path[0] != '\0'))
 	{
@@ -1686,9 +1685,8 @@ WERROR move_driver_to_download_area(const struct auth_session_info *session_info
 
 	err = WERR_OK;
  err_exit:
-	if (became_user) {
-		unbecome_user_without_service();
-	}
+	unbecome_user_without_service();
+ err_free_conn:
 	TALLOC_FREE(frame);
 	return err;
 }
@@ -2048,106 +2046,105 @@ bool delete_driver_files(const struct auth_session_info *session_info,
 	const struct loadparm_substitution *lp_sub =
 		loadparm_s3_global_substitution();
 	const char *short_arch;
-	struct conn_wrap *w = NULL;
+	struct conn_struct_tos *c = NULL;
 	connection_struct *conn = NULL;
 	NTSTATUS nt_status;
 	char *printdollar = NULL;
 	int printdollar_snum;
 	bool ret = false;
-	bool became_user = false;
 
 	if (!r) {
-		goto fail;
+		TALLOC_FREE(frame);
+		return false;
 	}
 
-	DBG_INFO("deleting driver [%s] - version [%d]\n",
-		 r->driver_name,
-		 r->version);
+	DEBUG(6,("delete_driver_files: deleting driver [%s] - version [%d]\n",
+		r->driver_name, r->version));
 
 	printdollar_snum = find_service(frame, "print$", &printdollar);
 	if (!printdollar) {
-		goto fail;
+		TALLOC_FREE(frame);
+		return false;
 	}
 	if (printdollar_snum == -1) {
-		goto fail;
+		TALLOC_FREE(frame);
+		return false;
 	}
 
-	nt_status = create_conn_struct_chdir(talloc_tos(),
-					     global_messaging_context(),
-					     printdollar_snum,
-					     lp_path(frame,
-						     lp_sub,
-						     printdollar_snum),
-					     session_info,
-					     &w);
+	nt_status = create_conn_struct_tos_cwd(global_messaging_context(),
+					       printdollar_snum,
+					       lp_path(frame, lp_sub, printdollar_snum),
+					       session_info,
+					       &c);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_ERR("create_conn_struct returned %s\n",
-			nt_errstr(nt_status));
-		goto fail;
+		DEBUG(0,("delete_driver_files: create_conn_struct "
+			 "returned %s\n", nt_errstr(nt_status)));
+		TALLOC_FREE(frame);
+		return false;
 	}
-	conn = conn_wrap_connection(w);
+	conn = c->conn;
 
 	nt_status = set_conn_force_user_group(conn, printdollar_snum);
 	if (!NT_STATUS_IS_OK(nt_status)) {
-		DBG_ERR("failed set force user / group\n");
-		goto fail;
+		DEBUG(0, ("failed set force user / group\n"));
+		ret = false;
+		goto err_free_conn;
 	}
 
 	if (!become_user_without_service_by_session(conn, session_info)) {
-		DBG_ERR("failed to become user\n");
-		goto fail;
+		DEBUG(0, ("failed to become user\n"));
+		ret = false;
+		goto err_free_conn;
 	}
-	became_user = true;
 
 	if ( !CAN_WRITE(conn) ) {
-		DBG_NOTICE("Cannot delete print driver when [print$] is "
-			   "read-only\n");
-		goto fail;
+		DEBUG(3,("delete_driver_files: Cannot delete print driver when [print$] is read-only\n"));
+		ret = false;
+		goto err_out;
 	}
 
 	short_arch = get_short_archi(r->architecture);
 	if (short_arch == NULL) {
-		DBG_ERR("bad architecture %s\n", r->architecture);
-		goto fail;
+		DEBUG(0, ("bad architecture %s\n", r->architecture));
+		ret = false;
+		goto err_out;
 	}
 
 	/* now delete the files */
 
 	if (r->driver_path && r->driver_path[0]) {
-		DBG_DEBUG("deleting driverfile [%s]\n", r->driver_path);
+		DEBUG(10,("deleting driverfile [%s]\n", r->driver_path));
 		driver_unlink_internals(conn, short_arch, r->version, r->driver_path);
 	}
 
 	if (r->config_file && r->config_file[0]) {
-		DBG_DEBUG("deleting configfile [%s]\n", r->config_file);
+		DEBUG(10,("deleting configfile [%s]\n", r->config_file));
 		driver_unlink_internals(conn, short_arch, r->version, r->config_file);
 	}
 
 	if (r->data_file && r->data_file[0]) {
-		DBG_DEBUG("deleting datafile [%s]\n", r->data_file);
+		DEBUG(10,("deleting datafile [%s]\n", r->data_file));
 		driver_unlink_internals(conn, short_arch, r->version, r->data_file);
 	}
 
 	if (r->help_file && r->help_file[0]) {
-		DBG_DEBUG("deleting helpfile [%s]\n", r->help_file);
+		DEBUG(10,("deleting helpfile [%s]\n", r->help_file));
 		driver_unlink_internals(conn, short_arch, r->version, r->help_file);
 	}
 
 	if (r->dependent_files) {
 		int i = 0;
 		while (r->dependent_files[i] && r->dependent_files[i][0]) {
-			DBG_DEBUG("deleting dependent file [%s]\n",
-				  r->dependent_files[i]);
+			DEBUG(10,("deleting dependent file [%s]\n", r->dependent_files[i]));
 			driver_unlink_internals(conn, short_arch, r->version, r->dependent_files[i]);
 			i++;
 		}
 	}
 
 	ret = true;
-fail:
-	if (became_user) {
-		unbecome_user_without_service();
-	}
+ err_out:
+	unbecome_user_without_service();
+ err_free_conn:
 	TALLOC_FREE(frame);
 	return ret;
 }

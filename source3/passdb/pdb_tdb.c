@@ -62,7 +62,6 @@ static int tdbsam_debug_level = DBGC_ALL;
 static struct db_context *db_sam;
 static char *tdbsam_filename;
 static bool map_builtin;
-static bool map_wellknown;
 
 struct tdbsam_convert_state {
 	int32_t from;
@@ -1306,11 +1305,6 @@ static bool tdbsam_is_responsible_for_builtin(struct pdb_methods *m)
 	return map_builtin;
 }
 
-static bool tdbsam_is_responsible_for_wellknown(struct pdb_methods *m)
-{
-	return map_wellknown;
-}
-
 /*********************************************************************
  Initialize the tdb sam backend.  Setup the dispatch table of methods,
  open the tdb, etc...
@@ -1342,9 +1336,6 @@ static NTSTATUS pdb_init_tdbsam(struct pdb_methods **pdb_method, const char *loc
 	(*pdb_method)->is_responsible_for_builtin =
 					tdbsam_is_responsible_for_builtin;
 	map_builtin = lp_parm_bool(-1, "tdbsam", "map builtin", true);
-	(*pdb_method)->is_responsible_for_wellknown =
-					tdbsam_is_responsible_for_wellknown;
-	map_wellknown = lp_parm_bool(-1, "tdbsam", "map wellknown", false);
 
 	/* save the path for later */
 

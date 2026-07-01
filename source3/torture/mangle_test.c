@@ -120,7 +120,8 @@ static void gen_name(char *name)
 {
 	const char *chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-$~... ";
 	unsigned max_idx = strlen(chars);
-	unsigned i, len;
+	unsigned len;
+	int i;
 	char *p;
 
 	fstrcpy(name, "\\mangle_test\\");

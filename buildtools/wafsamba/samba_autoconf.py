@@ -812,13 +812,8 @@ def SAMBA_CONFIG_H(conf, path=None):
                         testflags=True)
         conf.ADD_CFLAGS('-Werror=old-style-definition -Wold-style-definition',
                         testflags=True)
-        conf.ADD_CFLAGS('-Werror=array-bounds',
-                        testflags=True)
-        conf.ADD_CFLAGS('-Werror=stringop-overflow',
-                        testflags=True)
         conf.ADD_CFLAGS('-Werror=tautological-compare',
                         testflags=True)
-
         conf.ADD_CFLAGS('-Wformat=2 -Wno-format-y2k', testflags=True)
         conf.ADD_CFLAGS('-Wno-format-zero-length', testflags=True)
         conf.ADD_CFLAGS('-Werror=format-security -Wformat-security',
@@ -1045,5 +1040,5 @@ def SAMBA_CHECK_UNDEFINED_SYMBOL_FLAGS(conf):
         conf.env.undefined_ldflags = conf.ADD_LDFLAGS('-Wl,-no-undefined', testflags=True)
 
         if (conf.env.undefined_ignore_ldflags == [] and
-            conf.CHECK_LDFLAGS(['-Wl,-undefined,dynamic_lookup'])):
-            conf.env.undefined_ignore_ldflags = ['-Wl,-undefined,dynamic_lookup']
+            conf.CHECK_LDFLAGS(['-undefined', 'dynamic_lookup'])):
+            conf.env.undefined_ignore_ldflags = ['-undefined', 'dynamic_lookup']

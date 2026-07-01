@@ -2475,27 +2475,25 @@ static NTSTATUS snapper_gmt_get_real_filename_at(
 }
 
 static uint64_t snapper_gmt_disk_free(vfs_handle_struct *handle,
-				      struct files_struct *fsp,
-				      uint64_t *bsize,
-				      uint64_t *dfree,
-				      uint64_t *dsize)
+				const struct smb_filename *smb_fname,
+				uint64_t *bsize,
+				uint64_t *dfree,
+				uint64_t *dsize)
 {
-	const struct smb_filename *smb_fname = fsp->fsp_name;
 	time_t timestamp = 0;
 	char *stripped = NULL;
 	uint64_t ret;
 	int saved_errno = 0;
 	char *conv = NULL;
 	struct smb_filename *conv_smb_fname = NULL;
-	NTSTATUS status;
 
 	if (!snapper_gmt_strip_snapshot(talloc_tos(), handle,
 			smb_fname, &timestamp, &stripped)) {
 		return (uint64_t)-1;
 	}
 	if (timestamp == 0) {
-		return SMB_VFS_NEXT_DISK_FREE(
-			handle, fsp, bsize, dfree, dsize);
+		return SMB_VFS_NEXT_DISK_FREE(handle, smb_fname,
+					      bsize, dfree, dsize);
 	}
 
 	conv = snapper_gmt_convert(talloc_tos(), handle, stripped, timestamp);
@@ -2503,23 +2501,20 @@ static uint64_t snapper_gmt_disk_free(vfs_handle_struct *handle,
 	if (conv == NULL) {
 		return (uint64_t)-1;
 	}
-
-	status = synthetic_pathref(talloc_tos(),
-				   handle->conn->cwd_fsp,
-				   conv,
-				   NULL,
-				   NULL,
-				   0,
-				   smb_fname->flags,
-				   &conv_smb_fname);
-	if (!NT_STATUS_IS_OK(status)) {
+	conv_smb_fname = synthetic_smb_fname(talloc_tos(),
+					conv,
+					NULL,
+					NULL,
+					0,
+					smb_fname->flags);
+	if (conv_smb_fname == NULL) {
 		TALLOC_FREE(conv);
-		errno = map_errno_from_nt_status(status);
+		errno = ENOMEM;
 		return (uint64_t)-1;
 	}
 
-	ret = SMB_VFS_NEXT_DISK_FREE(
-		handle, conv_smb_fname->fsp, bsize, dfree, dsize);
+	ret = SMB_VFS_NEXT_DISK_FREE(handle, conv_smb_fname,
+				bsize, dfree, dsize);
 
 	if (ret == (uint64_t)-1) {
 		saved_errno = errno;
@@ -2532,26 +2527,24 @@ static uint64_t snapper_gmt_disk_free(vfs_handle_struct *handle,
 }
 
 static int snapper_gmt_get_quota(vfs_handle_struct *handle,
-				 struct files_struct *fsp,
-				 enum SMB_QUOTA_TYPE qtype,
-				 unid_t id,
-				 SMB_DISK_QUOTA *dq)
+			const struct smb_filename *smb_fname,
+			enum SMB_QUOTA_TYPE qtype,
+			unid_t id,
+			SMB_DISK_QUOTA *dq)
 {
-	struct smb_filename *smb_fname = fsp->fsp_name;
 	time_t timestamp = 0;
 	char *stripped = NULL;
 	int ret;
 	int saved_errno = 0;
 	char *conv = NULL;
 	struct smb_filename *conv_smb_fname = NULL;
-	NTSTATUS status;
 
 	if (!snapper_gmt_strip_snapshot(talloc_tos(), handle,
 				smb_fname, &timestamp, &stripped)) {
 		return -1;
 	}
 	if (timestamp == 0) {
-		return SMB_VFS_NEXT_GET_QUOTA(handle, fsp, qtype, id, dq);
+		return SMB_VFS_NEXT_GET_QUOTA(handle, smb_fname, qtype, id, dq);
 	}
 
 	conv = snapper_gmt_convert(talloc_tos(), handle, stripped, timestamp);
@@ -2559,23 +2552,19 @@ static int snapper_gmt_get_quota(vfs_handle_struct *handle,
 	if (conv == NULL) {
 		return -1;
 	}
-
-	status = synthetic_pathref(talloc_tos(),
-				   fsp->conn->cwd_fsp,
-				   conv,
-				   NULL,
-				   NULL,
-				   0,
-				   smb_fname->flags,
-				   &conv_smb_fname);
+	conv_smb_fname = synthetic_smb_fname(talloc_tos(),
+					conv,
+					NULL,
+					NULL,
+					0,
+					smb_fname->flags);
 	TALLOC_FREE(conv);
-	if (!NT_STATUS_IS_OK(status)) {
-		errno = map_errno_from_nt_status(status);
+	if (conv_smb_fname == NULL) {
+		errno = ENOMEM;
 		return -1;
 	}
 
-	ret = SMB_VFS_NEXT_GET_QUOTA(
-		handle, conv_smb_fname->fsp, qtype, id, dq);
+	ret = SMB_VFS_NEXT_GET_QUOTA(handle, conv_smb_fname, qtype, id, dq);
 
 	if (ret == -1) {
 		saved_errno = errno;

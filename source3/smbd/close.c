@@ -201,7 +201,7 @@ NTSTATUS delete_all_streams(struct files_struct *fsp,
 			NULL,
 			smb_fname->twrp,
 			(smb_fname->flags & ~SMB_FILENAME_POSIX_PATH));
-		if (smb_fname_stream == NULL) {
+		if (!NT_STATUS_IS_OK(status)) {
 			DEBUG(0, ("talloc_aprintf failed\n"));
 			status = NT_STATUS_NO_MEMORY;
 			goto fail;
@@ -732,8 +732,10 @@ void set_close_write_time(struct files_struct *fsp, struct timespec ts)
  */
 static NTSTATUS update_write_time_on_close(struct files_struct *fsp)
 {
-	struct smb_file_time ft = smb_file_time_omit();
+	struct smb_file_time ft;
 	NTSTATUS status;
+
+	init_smb_file_time(&ft);
 
 	if (is_omit_timespec(&fsp->close_write_time)) {
 		return NT_STATUS_OK;

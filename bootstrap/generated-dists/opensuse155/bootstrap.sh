@@ -10,7 +10,6 @@ set -xueo pipefail
 zypper --non-interactive refresh
 zypper --non-interactive update
 zypper --non-interactive install \
-    --force-resolution \
     --no-recommends \
     system-user-nobody \
     ShellCheck \
@@ -68,7 +67,6 @@ zypper --non-interactive install \
     libunwind-devel \
     liburing-devel \
     libuuid-devel \
-    libxcrypt-devel \
     libxslt \
     lmdb \
     lmdb-devel \
@@ -98,8 +96,10 @@ zypper --non-interactive install \
     python3-policycoreutils \
     python3-pyasn1 \
     python3-python-dateutil \
+    python3-requests \
     python3-semanage \
     python3-setproctitle \
+    python3-varlink \
     readline-devel \
     rng-tools \
     rpcgen \

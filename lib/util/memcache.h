@@ -37,6 +37,7 @@ struct memcache;
 enum memcache_number {
 	STAT_CACHE,
 	GETREALFILENAME_CACHE,
+	GETWD_CACHE,
 	GETPWNAM_CACHE,		/* talloc */
 	MANGLE_HASH2_CACHE,
 	PDB_GETPWSID_CACHE,	/* talloc */

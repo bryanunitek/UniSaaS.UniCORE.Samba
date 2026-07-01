@@ -69,7 +69,7 @@ static const char *get_string_token(struct gp_inifile_context *ctx,
 	char *key;
 	const char *s2;
 
-	if (s != NULL && s[0] != '\0' && s[0] != '%' && s[strlen(s)-1] != '%') {
+	if (s != NULL &&  s[0] != '%' && s[strlen(s)-1] != '%') {
 		return s;
 	}
 
@@ -884,11 +884,10 @@ static NTSTATUS process_driver_driverver(struct gp_inifile_context *ctx,
 	}
 
 	p = discard_const_p(char, strchr_m(str, ','));
-	if (p == NULL) {
-		return NT_STATUS_INVALID_PARAMETER;
+	if (p) {
+		*p = '\0';
+		p++;
 	}
-	*p = '\0';
-	p++;
 
 	ok = spoolss_timestr_to_NTTIME(str, &r->driver_date);
 	if (!ok) {

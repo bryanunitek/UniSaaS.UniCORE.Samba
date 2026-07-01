@@ -42,10 +42,10 @@ void vfs_not_implemented_disconnect(vfs_handle_struct *handle)
 
 _PUBLIC_
 uint64_t vfs_not_implemented_disk_free(vfs_handle_struct *handle,
-				       struct files_struct *fsp,
-				       uint64_t *bsize,
-				       uint64_t *dfree,
-				       uint64_t *dsize)
+				const struct smb_filename *smb_fname,
+				uint64_t *bsize,
+				uint64_t *dfree,
+				uint64_t *dsize)
 {
 	*bsize = 0;
 	*dfree = 0;
@@ -55,10 +55,10 @@ uint64_t vfs_not_implemented_disk_free(vfs_handle_struct *handle,
 
 _PUBLIC_
 int vfs_not_implemented_get_quota(vfs_handle_struct *handle,
-				  struct files_struct *fsp,
-				  enum SMB_QUOTA_TYPE qtype,
-				  unid_t id,
-				  SMB_DISK_QUOTA *dq)
+				const struct smb_filename *smb_fname,
+				enum SMB_QUOTA_TYPE qtype,
+				unid_t id,
+				SMB_DISK_QUOTA *dq)
 {
 	errno = ENOSYS;
 	return -1;
@@ -66,10 +66,8 @@ int vfs_not_implemented_get_quota(vfs_handle_struct *handle,
 
 _PUBLIC_
 int vfs_not_implemented_set_quota(vfs_handle_struct *handle,
-				  struct files_struct *fsp,
 				  enum SMB_QUOTA_TYPE qtype,
-				  unid_t id,
-				  SMB_DISK_QUOTA *dq)
+				  unid_t id, SMB_DISK_QUOTA *dq)
 {
 	errno = ENOSYS;
 	return -1;
@@ -86,9 +84,9 @@ int vfs_not_implemented_get_shadow_copy_data(vfs_handle_struct *handle,
 }
 
 _PUBLIC_
-int vfs_not_implemented_fstatvfs(struct vfs_handle_struct *handle,
-				 struct files_struct *fsp,
-				 struct vfs_statvfs_struct *statbuf)
+int vfs_not_implemented_statvfs(struct vfs_handle_struct *handle,
+				const struct smb_filename *smb_fname,
+				struct vfs_statvfs_struct *statbuf)
 {
 	errno = ENOSYS;
 	return -1;
@@ -443,6 +441,14 @@ int vfs_not_implemented_chdir(vfs_handle_struct *handle,
 {
 	errno = ENOSYS;
 	return -1;
+}
+
+_PUBLIC_
+struct smb_filename *vfs_not_implemented_getwd(vfs_handle_struct *handle,
+					       TALLOC_CTX *ctx)
+{
+	errno = ENOSYS;
+	return NULL;
 }
 
 _PUBLIC_
@@ -1050,7 +1056,7 @@ static struct vfs_fn_pointers vfs_not_implemented_fns = {
 	.get_quota_fn = vfs_not_implemented_get_quota,
 	.set_quota_fn = vfs_not_implemented_set_quota,
 	.get_shadow_copy_data_fn = vfs_not_implemented_get_shadow_copy_data,
-	.fstatvfs_fn = vfs_not_implemented_fstatvfs,
+	.statvfs_fn = vfs_not_implemented_statvfs,
 	.fs_capabilities_fn = vfs_not_implemented_fs_capabilities,
 	.get_dfs_referrals_fn = vfs_not_implemented_get_dfs_referrals,
 	.create_dfs_pathat_fn = vfs_not_implemented_create_dfs_pathat,
@@ -1095,6 +1101,7 @@ static struct vfs_fn_pointers vfs_not_implemented_fns = {
 	.fchown_fn = vfs_not_implemented_fchown,
 	.lchown_fn = vfs_not_implemented_lchown,
 	.chdir_fn = vfs_not_implemented_chdir,
+	.getwd_fn = vfs_not_implemented_getwd,
 	.fntimes_fn = vfs_not_implemented_fntimes,
 	.ftruncate_fn = vfs_not_implemented_ftruncate,
 	.fallocate_fn = vfs_not_implemented_fallocate,

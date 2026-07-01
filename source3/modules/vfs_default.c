@@ -37,7 +37,6 @@
 #include "offload_token.h"
 #include "util_reparse.h"
 #include "lib/util/string_wrappers.h"
-#include "lib/util/statvfs.h"
 
 #undef DBGC_CLASS
 #define DBGC_CLASS DBGC_VFS
@@ -99,39 +98,30 @@ static void vfswrap_disconnect(vfs_handle_struct *handle)
 /* Disk operations */
 
 static uint64_t vfswrap_disk_free(vfs_handle_struct *handle,
-				  struct files_struct *fsp,
-				  uint64_t *bsize,
-				  uint64_t *dfree,
-				  uint64_t *dsize)
+				const struct smb_filename *smb_fname,
+				uint64_t *bsize,
+				uint64_t *dfree,
+				uint64_t *dsize)
 {
-	struct vfs_statvfs_struct statvfsbuf;
-	int fd, ret;
-
-	fd = fsp_get_pathref_fd(fsp);
-
-	ret = sys_fstatvfs(fd, &statvfsbuf);
-	if (ret != 0) {
+	if (sys_fsusage(smb_fname->base_name, dfree, dsize) != 0) {
 		return (uint64_t)-1;
 	}
-	statvfs2fsusage(&statvfsbuf, dfree, dsize);
 
 	*bsize = 512;
 	return *dfree / 2;
 }
 
 static int vfswrap_get_quota(struct vfs_handle_struct *handle,
-			     struct files_struct *fsp,
-			     enum SMB_QUOTA_TYPE qtype,
-			     unid_t id,
-			     SMB_DISK_QUOTA *qt)
+				const struct smb_filename *smb_fname,
+				enum SMB_QUOTA_TYPE qtype,
+				unid_t id,
+				SMB_DISK_QUOTA *qt)
 {
 #ifdef HAVE_SYS_QUOTAS
-	struct smb_filename *smb_fname = fsp->fsp_name;
 	int result;
 
 	START_PROFILE_X(SNUM(handle->conn), syscall_get_quota);
-	result = sys_get_quota(
-		smb_fname->st.st_ex_dev, smb_fname->base_name, qtype, id, qt);
+	result = sys_get_quota(smb_fname->base_name, qtype, id, qt);
 	END_PROFILE_X(syscall_get_quota);
 	return result;
 #else
@@ -140,19 +130,13 @@ static int vfswrap_get_quota(struct vfs_handle_struct *handle,
 #endif
 }
 
-static int vfswrap_set_quota(struct vfs_handle_struct *handle,
-			     struct files_struct *fsp,
-			     enum SMB_QUOTA_TYPE qtype,
-			     unid_t id,
-			     SMB_DISK_QUOTA *qt)
+static int vfswrap_set_quota(struct vfs_handle_struct *handle, enum SMB_QUOTA_TYPE qtype, unid_t id, SMB_DISK_QUOTA *qt)
 {
 #ifdef HAVE_SYS_QUOTAS
-	struct smb_filename *smb_fname = fsp->fsp_name;
 	int result;
 
 	START_PROFILE_X(SNUM(handle->conn), syscall_set_quota);
-	result = sys_set_quota(
-		smb_fname->st.st_ex_dev, smb_fname->base_name, qtype, id, qt);
+	result = sys_set_quota(handle->conn->connectpath, qtype, id, qt);
 	END_PROFILE_X(syscall_set_quota);
 	return result;
 #else
@@ -170,20 +154,11 @@ static int vfswrap_get_shadow_copy_data(struct vfs_handle_struct *handle,
 	return -1;  /* Not implemented. */
 }
 
-static int vfswrap_fstatvfs(struct vfs_handle_struct *handle,
-			    struct files_struct *fsp,
-			    struct vfs_statvfs_struct *statbuf)
+static int vfswrap_statvfs(struct vfs_handle_struct *handle,
+			   const struct smb_filename *smb_fname,
+			   struct vfs_statvfs_struct *statbuf)
 {
-	int ret, fd;
-
-	START_PROFILE_X(SNUM(handle->conn), syscall_fstatvfs);
-
-	fd = fsp_get_pathref_fd(fsp);
-
-	ret = sys_fstatvfs(fd, statbuf);
-
-	END_PROFILE_X(syscall_fstatvfs);
-	return ret;
+	return sys_statvfs(smb_fname->base_name, statbuf);
 }
 
 static uint32_t vfswrap_fs_capabilities(struct vfs_handle_struct *handle,
@@ -246,7 +221,13 @@ static NTSTATUS vfswrap_get_dfs_referrals(struct vfs_handle_struct *handle,
 				   handle->conn->sconn->remote_address,
 				   handle->conn->sconn->local_address,
 				   junction, &consumedcnt, &self_referral);
-	vfs_ChDir_shareroot(handle->conn);
+
+	{
+		struct smb_filename connectpath_fname = {
+			.base_name = handle->conn->connectpath
+		};
+		vfs_ChDir(handle->conn, &connectpath_fname);
+	}
 
 	if (!NT_STATUS_IS_OK(status)) {
 		return status;
@@ -2870,6 +2851,29 @@ static int vfswrap_chdir(vfs_handle_struct *handle,
 	return result;
 }
 
+static struct smb_filename *vfswrap_getwd(vfs_handle_struct *handle,
+				TALLOC_CTX *ctx)
+{
+	char *result;
+	struct smb_filename *smb_fname = NULL;
+
+	START_PROFILE_X(SNUM(handle->conn), syscall_getwd);
+	result = sys_getwd();
+	END_PROFILE_X(syscall_getwd);
+
+	if (result == NULL) {
+		return NULL;
+	}
+	smb_fname = cp_smb_basename(ctx, result);
+	/*
+	 * sys_getwd() *always* returns malloced memory.
+	 * We must free here to avoid leaks:
+	 * BUG:https://bugzilla.samba.org/show_bug.cgi?id=13372
+	 */
+	SAFE_FREE(result);
+	return smb_fname;
+}
+
 /*********************************************************************
  nsec timestamp resolution call. Convert down to whatever the underlying
  system will support.
@@ -3007,7 +3011,8 @@ static int strict_allocate_ftruncate(vfs_handle_struct *handle, files_struct *fs
 		"error %d. Falling back to slow manual allocation\n", errno);
 
 	/* available disk space is enough or not? */
-	space_avail = get_dfree_info(fsp, &bsize, &dfree, &dsize);
+	space_avail =
+	    get_dfree_info(fsp->conn, fsp->fsp_name, &bsize, &dfree, &dsize);
 	/* space_avail is 1k blocks */
 	if (space_avail == (uint64_t)-1 ||
 			((uint64_t)space_to_write/1024 > space_avail) ) {
@@ -3559,31 +3564,23 @@ static ssize_t vfswrap_fgetxattr(struct vfs_handle_struct *handle,
 				 size_t size)
 {
 	int fd = fsp_get_pathref_fd(fsp);
-	ssize_t res = -1;
-
-	START_PROFILE_X(SNUM(handle->conn), syscall_fgetxattr);
 
 	SMB_ASSERT(!fsp_is_alternate_stream(fsp));
 
 	if (!fsp->fsp_flags.is_pathref) {
-		res = fgetxattr(fd, name, value, size);
-		goto out;
+		return fgetxattr(fd, name, value, size);
 	}
 
 	if (fsp->fsp_flags.have_proc_fds) {
 		struct sys_proc_fd_path_buf buf;
 
-		res = getxattr(sys_proc_fd_path(fd, &buf), name, value, size);
-		goto out;
+		return getxattr(sys_proc_fd_path(fd, &buf), name, value, size);
 	}
 
 	/*
 	 * This is no longer a handle based call.
 	 */
-	res = getxattr(fsp->fsp_name->base_name, name, value, size);
-out:
-	END_PROFILE_X(syscall_fgetxattr);
-	return res;
+	return getxattr(fsp->fsp_name->base_name, name, value, size);
 }
 
 struct vfswrap_getxattrat_state {
@@ -3897,95 +3894,71 @@ static ssize_t vfswrap_getxattrat_recv(struct tevent_req *req,
 static ssize_t vfswrap_flistxattr(struct vfs_handle_struct *handle, struct files_struct *fsp, char *list, size_t size)
 {
 	int fd = fsp_get_pathref_fd(fsp);
-	ssize_t res = -1;
-
-	START_PROFILE_X(SNUM(handle->conn), syscall_flistxattr);
 
 	SMB_ASSERT(!fsp_is_alternate_stream(fsp));
 
 	if (!fsp->fsp_flags.is_pathref) {
-		res = flistxattr(fd, list, size);
-		goto out;
+		return flistxattr(fd, list, size);
 	}
 
 	if (fsp->fsp_flags.have_proc_fds) {
 		struct sys_proc_fd_path_buf buf;
 
-		res = listxattr(sys_proc_fd_path(fd, &buf), list, size);
-		goto out;
+		return listxattr(sys_proc_fd_path(fd, &buf), list, size);
 	}
 
 	/*
 	 * This is no longer a handle based call.
 	 */
-	res = listxattr(fsp->fsp_name->base_name, list, size);
-out:
-	END_PROFILE_X(syscall_flistxattr);
-	return res;
+	return listxattr(fsp->fsp_name->base_name, list, size);
 }
 
 static int vfswrap_fremovexattr(struct vfs_handle_struct *handle, struct files_struct *fsp, const char *name)
 {
 	int fd = fsp_get_pathref_fd(fsp);
-	int res = -1;
-
-	START_PROFILE_X(SNUM(handle->conn), syscall_fremovexattr);
 
 	SMB_ASSERT(!fsp_is_alternate_stream(fsp));
 
 	if (!fsp->fsp_flags.is_pathref) {
-		res = fremovexattr(fd, name);
-		goto out;
+		return fremovexattr(fd, name);
 	}
 
 	if (fsp->fsp_flags.have_proc_fds) {
 		struct sys_proc_fd_path_buf buf;
 
-		res = removexattr(sys_proc_fd_path(fd, &buf), name);
-		goto out;
+		return removexattr(sys_proc_fd_path(fd, &buf), name);
 	}
 
 	/*
 	 * This is no longer a handle based call.
 	 */
-	res = removexattr(fsp->fsp_name->base_name, name);
-out:
-	END_PROFILE_X(syscall_fremovexattr);
-	return res;
+	return removexattr(fsp->fsp_name->base_name, name);
 }
 
 static int vfswrap_fsetxattr(struct vfs_handle_struct *handle, struct files_struct *fsp, const char *name, const void *value, size_t size, int flags)
 {
 	int fd = fsp_get_pathref_fd(fsp);
-	int res = -1;
-
-	START_PROFILE_X(SNUM(handle->conn), syscall_fsetxattr);
 
 	SMB_ASSERT(!fsp_is_alternate_stream(fsp));
 
 	if (!fsp->fsp_flags.is_pathref) {
-		res = fsetxattr(fd, name, value, size, flags);
-		goto out;
+		return fsetxattr(fd, name, value, size, flags);
 	}
 
 	if (fsp->fsp_flags.have_proc_fds) {
 		struct sys_proc_fd_path_buf buf;
 
-		res =  setxattr(sys_proc_fd_path(fd, &buf),
+		return setxattr(sys_proc_fd_path(fd, &buf),
 				name,
 				value,
 				size,
 				flags);
-		goto out;
 	}
 
 	/*
 	 * This is no longer a handle based call.
 	 */
-	res = setxattr(fsp->fsp_name->base_name, name, value, size, flags);
-out:
-	END_PROFILE_X(syscall_fsetxattr);
-	return res;
+	return setxattr(fsp->fsp_name->base_name, name, value, size, flags);
 }
 
 static bool vfswrap_aio_force(struct vfs_handle_struct *handle, struct files_struct *fsp)
@@ -4064,7 +4037,7 @@ static struct vfs_fn_pointers vfs_default_fns = {
 	.get_quota_fn = vfswrap_get_quota,
 	.set_quota_fn = vfswrap_set_quota,
 	.get_shadow_copy_data_fn = vfswrap_get_shadow_copy_data,
-	.fstatvfs_fn = vfswrap_fstatvfs,
+	.statvfs_fn = vfswrap_statvfs,
 	.fs_capabilities_fn = vfswrap_fs_capabilities,
 	.get_dfs_referrals_fn = vfswrap_get_dfs_referrals,
 	.create_dfs_pathat_fn = vfswrap_create_dfs_pathat,
@@ -4110,6 +4083,7 @@ static struct vfs_fn_pointers vfs_default_fns = {
 	.fchown_fn = vfswrap_fchown,
 	.lchown_fn = vfswrap_lchown,
 	.chdir_fn = vfswrap_chdir,
+	.getwd_fn = vfswrap_getwd,
 	.fntimes_fn = vfswrap_fntimes,
 	.ftruncate_fn = vfswrap_ftruncate,
 	.fallocate_fn = vfswrap_fallocate,

@@ -194,13 +194,9 @@ static NTSTATUS netlogon_creds_init_64bit(struct netlogon_creds_CredentialState 
 
 	rc = des_crypt128(creds->session_key, sum2, machine_password->hash);
 	if (rc != 0) {
-		ZERO_ARRAY(sum);
-		ZERO_ARRAY(sum2);
 		return gnutls_error_to_ntstatus(rc, NT_STATUS_ACCESS_DISABLED_BY_POLICY_OTHER);
 	}
 
-	ZERO_ARRAY(sum);
-	ZERO_ARRAY(sum2);
 	return NT_STATUS_OK;
 }
 
@@ -402,7 +398,6 @@ static NTSTATUS netlogon_creds_des_encrypt_LMKey(struct netlogon_creds_Credentia
 		return gnutls_error_to_ntstatus(rc, NT_STATUS_ACCESS_DISABLED_BY_POLICY_OTHER);
 	}
 	*key = tmp;
-	ZERO_STRUCT(tmp);
 
 	return NT_STATUS_OK;
 }
@@ -421,7 +416,6 @@ static NTSTATUS netlogon_creds_des_decrypt_LMKey(struct netlogon_creds_Credentia
 		return gnutls_error_to_ntstatus(rc, NT_STATUS_ACCESS_DISABLED_BY_POLICY_OTHER);
 	}
 	*key = tmp;
-	ZERO_STRUCT(tmp);
 
 	return NT_STATUS_OK;
 }
@@ -440,7 +434,6 @@ NTSTATUS netlogon_creds_des_encrypt(struct netlogon_creds_CredentialState *creds
 		return gnutls_error_to_ntstatus(rc, NT_STATUS_ACCESS_DISABLED_BY_POLICY_OTHER);
 	}
 	*pass = tmp;
-	ZERO_STRUCT(tmp);
 
 	return NT_STATUS_OK;
 }
@@ -459,7 +452,6 @@ NTSTATUS netlogon_creds_des_decrypt(struct netlogon_creds_CredentialState *creds
 		return gnutls_error_to_ntstatus(rc, NT_STATUS_ACCESS_DISABLED_BY_POLICY_OTHER);
 	}
 	*pass = tmp;
-	ZERO_STRUCT(tmp);
 
 	return NT_STATUS_OK;
 }
@@ -1749,8 +1741,6 @@ struct netlogon_creds_CredentialState *netlogon_creds_copy(
 	if (!creds) {
 		return NULL;
 	}
-
-	talloc_keep_secret(creds);
 
 	ndr_err = ndr_deepcopy_struct(netlogon_creds_CredentialState,
 				      creds_in, creds, creds);
