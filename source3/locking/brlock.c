@@ -359,7 +359,7 @@ void brl_init(bool read_only)
 
 	brlock_db = db_open(NULL, db_path,
 			    SMBD_VOLATILE_TDB_HASH_SIZE, tdb_flags,
-			    read_only?O_RDONLY:(O_RDWR|O_CREAT), 0640,
+			    read_only?O_RDONLY:(O_RDWR|O_CREAT), 0644,
 			    DBWRAP_LOCK_ORDER_2, DBWRAP_FLAG_NONE);
 	if (!brlock_db) {
 		DEBUG(0,("Failed to open byte range locking database %s\n",
@@ -437,7 +437,7 @@ NTSTATUS brl_lock_windows_default(struct byte_range_lock *br_lck,
 				status = NT_STATUS_LOCK_NOT_GRANTED;
 				goto fail;
 			} else {
-				status = map_nt_error_from_unix(errno_ret);
+				status = map_nt_error_from_unix(errno);
 				goto fail;
 			}
 		}
@@ -890,7 +890,7 @@ static NTSTATUS brl_lock_posix(struct byte_range_lock *br_lck,
 				goto fail;
 			} else {
 				TALLOC_FREE(tp);
-				status = map_nt_error_from_unix(errno_ret);
+				status = map_nt_error_from_unix(errno);
 				goto fail;
 			}
 		}

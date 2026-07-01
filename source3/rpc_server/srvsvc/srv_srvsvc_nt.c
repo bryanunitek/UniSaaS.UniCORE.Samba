@@ -105,8 +105,7 @@ static int enum_file_fn(struct file_id id,
 
 	/* If the pid was not found delete the entry from connections.tdb */
 
-	if (lp_parm_bool(-1, "srvsvc", "file enum check stale", true) &&
-	    !process_exists(e->pid) ) {
+	if ( !process_exists(e->pid) ) {
 		return 0;
 	}
 
@@ -185,23 +184,16 @@ static WERROR net_enum_files(TALLOC_CTX *ctx,
 		.ctx = ctx, .username = username, .ctr3 = *ctr3,
 	};
 	uint32_t i;
-	bool count_file_locks =
-		lp_parm_bool(-1, "srvsvc", "file enum count locks", true);
 
 	share_entry_forall_read(enum_file_fn, (void *)&f_enum_cnt );
 
 	*ctr3 = f_enum_cnt.ctr3;
 
 	/* need to count the number of locks on a file */
+
 	for (i=0; i<(*ctr3)->count; i++) {
 		struct files_struct *fsp = NULL;
 		struct byte_range_lock *brl = NULL;
-
-		(*ctr3)->array[i].num_locks = 0;
-
-		if (!count_file_locks) {
-			continue;
-		}
 
 		fsp = talloc_zero(talloc_tos(), struct files_struct);
 		if (fsp == NULL) {
@@ -210,10 +202,12 @@ static WERROR net_enum_files(TALLOC_CTX *ctx,
 		fsp->file_id = f_enum_cnt.fids[i];
 
 		brl = brl_get_locks_readonly(fsp);
-		if (brl != NULL) {
-			(*ctr3)->array[i].num_locks = brl_num_locks(brl);
-			TALLOC_FREE(brl);
+		if (brl == NULL) {
+			continue;
 		}
+
+		(*ctr3)->array[i].num_locks = brl_num_locks(brl);
+		TALLOC_FREE(brl);
 		TALLOC_FREE(fsp);
 	}
 
@@ -2473,9 +2467,7 @@ WERROR _srvsvc_NetShareDel(struct pipes_struct *p,
 	/* Delete the SD in the database. */
 	delete_share_security(share_name);
 
-	if (!connections_snum_used(NULL, snum)) {
-		lp_killservice(snum);
-	}
+	lp_killservice(snum);
 
 	return WERR_OK;
 }
@@ -2564,7 +2556,7 @@ WERROR _srvsvc_NetGetFileSecurity(struct pipes_struct *p,
 	SMB_STRUCT_STAT st;
 	NTSTATUS nt_status;
 	WERROR werr;
-	struct conn_wrap *w = NULL;
+	struct conn_struct_tos *c = NULL;
 	connection_struct *conn = NULL;
 	struct sec_desc_buf *sd_buf = NULL;
 	struct files_struct *dirfsp = NULL;
@@ -2590,19 +2582,18 @@ WERROR _srvsvc_NetGetFileSecurity(struct pipes_struct *p,
 		goto error_exit;
 	}
 
-	nt_status = create_conn_struct_chdir(talloc_tos(),
-					     global_messaging_context(),
-					     snum,
-					     lp_path(frame, lp_sub, snum),
-					     session_info,
-					     &w);
+	nt_status = create_conn_struct_tos_cwd(global_messaging_context(),
+					       snum,
+					       lp_path(frame, lp_sub, snum),
+					       session_info,
+					       &c);
 	if (!NT_STATUS_IS_OK(nt_status)) {
 		DEBUG(10, ("create_conn_struct failed: %s\n",
 			   nt_errstr(nt_status)));
 		werr = ntstatus_to_werror(nt_status);
 		goto error_exit;
 	}
-	conn = conn_wrap_connection(w);
+	conn = c->conn;
 
 	nt_status = filename_convert_dirfsp(frame,
 					    conn,
@@ -2705,7 +2696,7 @@ WERROR _srvsvc_NetSetFileSecurity(struct pipes_struct *p,
 	SMB_STRUCT_STAT st;
 	NTSTATUS nt_status;
 	WERROR werr;
-	struct conn_wrap *w = NULL;
+	struct conn_struct_tos *c = NULL;
 	connection_struct *conn = NULL;
 	int snum;
 	struct security_descriptor *psd = NULL;
@@ -2732,19 +2723,18 @@ WERROR _srvsvc_NetSetFileSecurity(struct pipes_struct *p,
 		goto error_exit;
 	}
 
-	nt_status = create_conn_struct_chdir(talloc_tos(),
-					     global_messaging_context(),
-					     snum,
-					     lp_path(frame, lp_sub, snum),
-					     session_info,
-					     &w);
+	nt_status = create_conn_struct_tos_cwd(global_messaging_context(),
+					       snum,
+					       lp_path(frame, lp_sub, snum),
+					       session_info,
+					       &c);
 	if (!NT_STATUS_IS_OK(nt_status)) {
 		DEBUG(10, ("create_conn_struct failed: %s\n",
 			   nt_errstr(nt_status)));
 		werr = ntstatus_to_werror(nt_status);
 		goto error_exit;
 	}
-	conn = conn_wrap_connection(w);
+	conn = c->conn;
 
 	nt_status = filename_convert_dirfsp(frame,
 					    conn,

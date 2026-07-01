@@ -84,7 +84,7 @@ static void profile_message(struct messaging_context *msg_ctx,
 			    struct server_id src,
 			    DATA_BLOB *data)
 {
-	int level;
+        int level;
 
 	if (data->length != sizeof(level)) {
 		DEBUG(0, ("got invalid profile message\n"));
@@ -104,14 +104,14 @@ static void reqprofile_message(struct messaging_context *msg_ctx,
 			       struct server_id src,
 			       DATA_BLOB *data)
 {
-	int level;
+        int level;
 
-	if (!smbprofile_state.config.do_count) {
-		level = 0;
-	} else if (!smbprofile_state.config.do_times) {
-		level = 1;
-	} else {
-		level = 2;
+	level = 1;
+	if (smbprofile_state.config.do_count) {
+		level += 2;
+	}
+	if (smbprofile_state.config.do_times) {
+		level += 4;
 	}
 
 	DEBUG(1,("INFO: Received REQ_PROFILELEVEL message from PID %u\n",
@@ -121,7 +121,7 @@ static void reqprofile_message(struct messaging_context *msg_ctx,
 }
 
 /*******************************************************************
-  open the profiling tdb file
+  open the profiling shared memory area
   ******************************************************************/
 bool profile_setup(struct messaging_context *msg_ctx, bool rdonly)
 {
@@ -141,7 +141,7 @@ bool profile_setup(struct messaging_context *msg_ctx, bool rdonly)
 	smbprofile_state.internal.db = tdb_wrap_open(
 		NULL, db_name, 0,
 		rdonly ? 0 : TDB_CLEAR_IF_FIRST|TDB_MUTEX_LOCKING,
-		O_CREAT | (rdonly ? O_RDONLY : O_RDWR), 0640);
+		O_CREAT | (rdonly ? O_RDONLY : O_RDWR), 0644);
 	TALLOC_FREE(db_name);
 	if (smbprofile_state.internal.db == NULL) {
 		return false;
@@ -472,13 +472,7 @@ void smbprofile_persvc_unref(int snum)
 
 	persvc = smbprofile_persvc_lookup(snum);
 	if (persvc != NULL) {
-		if (persvc->refcnt > 0) {
-			persvc->refcnt--;
-		} else {
-			DBG_INFO("Profile persvc-entry with zero refcnt "
-				 "(snum %d)\n",
-				 snum);
-		}
+		persvc->refcnt--;
 	}
 }
 

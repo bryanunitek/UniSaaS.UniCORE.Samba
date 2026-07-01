@@ -3,7 +3,7 @@
 # See also bootstrap/config.py
 #
 
-FROM opensuse/leap:16.0
+FROM opensuse/leap:15.5
 
 # pass in with --build-arg while build
 ARG SHA1SUM
@@ -11,7 +11,6 @@ RUN [ -n $SHA1SUM ] && echo $SHA1SUM > /sha1sum.txt
 
 ADD *.sh /tmp/
 # need root permission, do it before USER samba
-# no BEFORE_BOOTSTRAP_ACTIONS
 RUN /tmp/bootstrap.sh && /tmp/locale.sh
 
 # if ld.gold exists, force link it to ld

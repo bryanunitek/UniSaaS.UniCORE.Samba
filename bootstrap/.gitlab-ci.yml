@@ -87,13 +87,13 @@
       #
       - $SAMBA_CI_REBUILD_BROKEN_IMAGES == "yes"
 
+ubuntu2004:
+  extends: .build_image_template
+
 ubuntu2204:
   extends: .build_image_template
 
 ubuntu2404:
-  extends: .build_image_template
-
-ubuntu2604:
   extends: .build_image_template
 
 debian11:
@@ -117,5 +117,5 @@ rocky8:
 centos9s:
   extends: .build_image_template
 
-opensuse160:
+opensuse155:
   extends: .build_image_template

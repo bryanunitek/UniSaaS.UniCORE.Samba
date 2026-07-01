@@ -916,9 +916,7 @@ def SAMBA_GENERATOR(bld, name, rule, source='', target='',
                     header_path=None,
                     vars=None,
                     dep_vars=None,
-                    always=False,
-                    symlink=False,
-                    chmod=None):
+                    always=False):
     '''A generic source generator target'''
 
     if dep_vars is None:
@@ -940,18 +938,9 @@ def SAMBA_GENERATOR(bld, name, rule, source='', target='',
     if shell:
         rule = "set -e; " + rule
 
-    if symlink:
-        features = 'symlink_generated'
-        use_cache = False
-    else:
-        features = ''
-        use_cache = True
-
     bld.SET_BUILD_GROUP(group)
     t = bld(
         rule=rule,
-        features=features,
-        cache_rule=use_cache,
         source=bld.EXPAND_VARIABLES(source, vars=vars),
         shell=shell,
         target=target,
@@ -960,7 +949,6 @@ def SAMBA_GENERATOR(bld, name, rule, source='', target='',
         ext_out='.c',
         samba_type='GENERATOR',
         dep_vars = dep_vars,
-        chmod=chmod,
         name=name)
 
     if vars is None:

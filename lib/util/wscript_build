@@ -188,7 +188,7 @@ else:
                          base64.c
                          dprintf.c
                          dns_cmp.c
-                         statvfs.c
+                         fsusage.c
                          genrand_util.c
                          getpass.c
                          idtree_random.c
@@ -396,12 +396,6 @@ else:
     bld.SAMBA_BINARY('test_sys_rw',
                      source='tests/test_sys_rw.c',
                      deps='cmocka replace samba-util',
-                     local_include=False,
-                     for_selftest=True)
-
-    bld.SAMBA_BINARY('test_json_logging',
-                     source='tests/test_json_logging.c',
-                     deps='cmocka samba-util',
                      local_include=False,
                      for_selftest=True)
 

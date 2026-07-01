@@ -184,7 +184,7 @@ static int eventd_event_set(struct event_component *comp,
 			continue;
 		}
 
-		if (new->summary == -ENOMSG) {
+		if (new->summary == -ENODATA) {
 			/*
 			 * Do not do a struct assignment here.  This
 			 * would cause name and output to point to

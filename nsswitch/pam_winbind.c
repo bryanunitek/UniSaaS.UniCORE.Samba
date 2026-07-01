@@ -1534,37 +1534,57 @@ static char *_pam_compose_pwd_restriction_string(struct pwb_context *ctx,
 	char *str = NULL;
 
 	if (!i) {
-		return NULL;
+		goto failed;
 	}
 
 	str = talloc_asprintf(ctx, _("Your password "));
+	if (!str) {
+		goto failed;
+	}
 
 	if (i->min_length_password > 0) {
-		talloc_asprintf_addbuf(&str,
-				       _("must be at least %d characters; "),
-				       i->min_length_password);
+		str = talloc_asprintf_append(str,
+			       _("must be at least %d characters; "),
+			       i->min_length_password);
+		if (!str) {
+			goto failed;
+		}
 	}
 
 	if (i->password_history > 0) {
-		talloc_asprintf_addbuf(&str,
-				       _("cannot repeat any of your previous "
-					 "%d passwords; "),
-				       i->password_history);
+		str = talloc_asprintf_append(str,
+			       _("cannot repeat any of your previous %d "
+			        "passwords; "),
+			       i->password_history);
+		if (!str) {
+			goto failed;
+		}
 	}
 
 	if (i->password_properties & WBC_DOMAIN_PASSWORD_COMPLEX) {
-		talloc_asprintf_addbuf(&str,
-				       _("must contain capitals, numerals "
-					 "or punctuation; "
-					 "and cannot contain your account "
-					 "or full name; "));
+		str = talloc_asprintf_append(str,
+			       _("must contain capitals, numerals "
+			         "or punctuation; "
+			         "and cannot contain your account "
+			         "or full name; "));
+		if (!str) {
+			goto failed;
+		}
 	}
 
-	talloc_asprintf_addbuf(&str,
-			       _("Please type a different password. "
-				 "Type a password which meets these "
-				 "requirements in both text boxes."));
+	str = talloc_asprintf_append(str,
+		       _("Please type a different password. "
+		         "Type a password which meets these requirements in "
+		         "both text boxes."));
+	if (!str) {
+		goto failed;
+	}
+
 	return str;
+
+ failed:
+	TALLOC_FREE(str);
+	return NULL;
 }
 
 static int _pam_create_homedir(struct pwb_context *ctx,

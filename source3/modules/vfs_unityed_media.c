@@ -530,57 +530,32 @@ err:
  * Success: return 0
  * Failure: set errno, return -1
  */
-static int um_fstatvfs(struct vfs_handle_struct *handle,
-		       struct files_struct *fsp,
-		       struct vfs_statvfs_struct *statbuf)
+static int um_statvfs(struct vfs_handle_struct *handle,
+		      const struct smb_filename *smb_fname,
+		      struct vfs_statvfs_struct *statbuf)
 {
-	struct smb_filename *smb_fname = fsp->fsp_name;
-	char *clientPath = NULL;
-	struct smb_filename *clientFname = NULL;
-	NTSTATUS status;
-	int ret;
+	int status;
+	struct smb_filename *client_fname = NULL;
 
-	DBG_DEBUG("Entering with path '%s'\n", fsp_str_dbg(fsp));
+	DEBUG(10, ("Entering with path '%s'\n", smb_fname->base_name));
 
 	if (!is_in_media_files(smb_fname->base_name)) {
-		ret = SMB_VFS_NEXT_FSTATVFS(handle, fsp, statbuf);
-		return ret;
+		return SMB_VFS_NEXT_STATVFS(handle, smb_fname, statbuf);
 	}
 
-	ret = alloc_get_client_path(handle,
-				    talloc_tos(),
-				    smb_fname->base_name,
-				    &clientPath);
-	if (ret != 0) {
+	status = alloc_get_client_smb_fname(handle,
+				talloc_tos(),
+				smb_fname,
+				&client_fname);
+	if (status != 0) {
 		goto err;
 	}
 
-	status = synthetic_pathref(talloc_tos(),
-				   handle->conn->cwd_fsp,
-				   clientPath,
-				   smb_fname->stream_name,
-				   NULL,
-				   smb_fname->twrp,
-				   smb_fname->flags,
-				   &clientFname);
-	if (!NT_STATUS_IS_OK(status)) {
-		errno = map_errno_from_nt_status(status);
-		ret = -1;
-		goto err;
-	}
-
-	ret = SMB_VFS_NEXT_FSTATVFS(handle, clientFname->fsp, statbuf);
-
+	status = SMB_VFS_NEXT_STATVFS(handle, client_fname, statbuf);
 err:
-	{
-		int err = errno;
-		TALLOC_FREE(clientFname);
-
-		DBG_DEBUG("Leaving with path '%s'\n", fsp_str_dbg(fsp));
-		errno = err;
-	}
-
-	return ret;
+	TALLOC_FREE(client_fname);
+	DEBUG(10, ("Leaving with path '%s'\n", smb_fname->base_name));
+	return status;
 }
 
 static DIR *um_fdopendir(vfs_handle_struct *handle,
@@ -1516,7 +1491,7 @@ static struct vfs_fn_pointers vfs_um_fns = {
 
 	/* Disk operations */
 
-	.fstatvfs_fn = um_fstatvfs,
+	.statvfs_fn = um_statvfs,
 
 	/* Directory operations */
 

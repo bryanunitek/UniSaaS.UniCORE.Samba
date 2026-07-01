@@ -69,40 +69,31 @@ static NET_API_STATUS test_netuserenum(struct torture_context *tctx,
 		if (status == 0 || status == ERROR_MORE_DATA) {
 			switch (level) {
 				case 0:
-					info0 = talloc_get_type_abort(
-						buffer, struct USER_INFO_0);
+					info0 = (struct USER_INFO_0 *)buffer;
 					break;
 				case 1:
-					info1 = talloc_get_type_abort(
-						buffer, struct USER_INFO_1);
+					info1 = (struct USER_INFO_1 *)buffer;
 					break;
 				case 2:
-					info2 = talloc_get_type_abort(
-						buffer, struct USER_INFO_2);
+					info2 = (struct USER_INFO_2 *)buffer;
 					break;
 				case 3:
-					info3 = talloc_get_type_abort(
-						buffer, struct USER_INFO_3);
+					info3 = (struct USER_INFO_3 *)buffer;
 					break;
 				case 4:
-					info4 = talloc_get_type_abort(
-						buffer, struct USER_INFO_4);
+					info4 = (struct USER_INFO_4 *)buffer;
 					break;
 				case 10:
-					info10 = talloc_get_type_abort(
-						buffer, struct USER_INFO_10);
+					info10 = (struct USER_INFO_10 *)buffer;
 					break;
 				case 11:
-					info11 = talloc_get_type_abort(
-						buffer, struct USER_INFO_11);
+					info11 = (struct USER_INFO_11 *)buffer;
 					break;
 				case 20:
-					info20 = talloc_get_type_abort(
-						buffer, struct USER_INFO_20);
+					info20 = (struct USER_INFO_20 *)buffer;
 					break;
 				case 23:
-					info23 = talloc_get_type_abort(
-						buffer, struct USER_INFO_23);
+					info23 = (struct USER_INFO_23 *)buffer;
 					break;
 				default:
 					return -1;
@@ -298,14 +289,10 @@ static NET_API_STATUS test_netusergetgroups(struct torture_context *tctx,
 		if (status == 0 || status == ERROR_MORE_DATA) {
 			switch (level) {
 				case 0:
-					i0 = talloc_get_type_abort(
-						buffer,
-						struct GROUP_USERS_INFO_0);
+					i0 = (struct GROUP_USERS_INFO_0 *)buffer;
 					break;
 				case 1:
-					i1 = talloc_get_type_abort(
-						buffer,
-						struct GROUP_USERS_INFO_1);
+					i1 = (struct GROUP_USERS_INFO_1 *)buffer;
 					break;
 				default:
 					return -1;

@@ -49,30 +49,27 @@ static void skel_disconnect(vfs_handle_struct *handle)
 }
 
 static uint64_t skel_disk_free(vfs_handle_struct *handle,
-			       struct files_struct *fsp,
-			       uint64_t *bsize,
-			       uint64_t *dfree,
-			       uint64_t *dsize)
+				const struct smb_filename *smb_fname,
+				uint64_t *bsize,
+				uint64_t *dfree,
+				uint64_t *dsize)
 {
-	return SMB_VFS_NEXT_DISK_FREE(handle, fsp, bsize, dfree, dsize);
+	return SMB_VFS_NEXT_DISK_FREE(handle, smb_fname, bsize, dfree, dsize);
 }
 
 static int skel_get_quota(vfs_handle_struct *handle,
-			  struct files_struct *fsp,
-			  enum SMB_QUOTA_TYPE qtype,
-			  unid_t id,
-			  SMB_DISK_QUOTA *dq)
+				const struct smb_filename *smb_fname,
+				enum SMB_QUOTA_TYPE qtype,
+				unid_t id,
+				SMB_DISK_QUOTA *dq)
 {
-	return SMB_VFS_NEXT_GET_QUOTA(handle, fsp, qtype, id, dq);
+	return SMB_VFS_NEXT_GET_QUOTA(handle, smb_fname, qtype, id, dq);
 }
 
-static int skel_set_quota(vfs_handle_struct *handle,
-			  struct files_struct *fsp,
-			  enum SMB_QUOTA_TYPE qtype,
-			  unid_t id,
-			  SMB_DISK_QUOTA *dq)
+static int skel_set_quota(vfs_handle_struct *handle, enum SMB_QUOTA_TYPE qtype,
+			  unid_t id, SMB_DISK_QUOTA *dq)
 {
-	return SMB_VFS_NEXT_SET_QUOTA(handle, fsp, qtype, id, dq);
+	return SMB_VFS_NEXT_SET_QUOTA(handle, qtype, id, dq);
 }
 
 static int skel_get_shadow_copy_data(vfs_handle_struct *handle,
@@ -84,11 +81,11 @@ static int skel_get_shadow_copy_data(vfs_handle_struct *handle,
 						 labels);
 }
 
-static int skel_fstatvfs(struct vfs_handle_struct *handle,
-			 struct files_struct *fsp,
-			 struct vfs_statvfs_struct *statbuf)
+static int skel_statvfs(struct vfs_handle_struct *handle,
+			const struct smb_filename *smb_fname,
+			struct vfs_statvfs_struct *statbuf)
 {
-	return SMB_VFS_NEXT_FSTATVFS(handle, fsp, statbuf);
+	return SMB_VFS_NEXT_STATVFS(handle, smb_fname, statbuf);
 }
 
 static uint32_t skel_fs_capabilities(struct vfs_handle_struct *handle,
@@ -530,6 +527,12 @@ static int skel_chdir(vfs_handle_struct *handle,
 			const struct smb_filename *smb_fname)
 {
 	return SMB_VFS_NEXT_CHDIR(handle, smb_fname);
+}
+
+static struct smb_filename *skel_getwd(vfs_handle_struct *handle,
+					TALLOC_CTX *ctx)
+{
+	return SMB_VFS_NEXT_GETWD(handle, ctx);
 }
 
 static int skel_fntimes(vfs_handle_struct *handle,
@@ -1268,7 +1271,7 @@ static struct vfs_fn_pointers skel_transparent_fns = {
 	.get_quota_fn = skel_get_quota,
 	.set_quota_fn = skel_set_quota,
 	.get_shadow_copy_data_fn = skel_get_shadow_copy_data,
-	.fstatvfs_fn = skel_fstatvfs,
+	.statvfs_fn = skel_statvfs,
 	.fs_capabilities_fn = skel_fs_capabilities,
 	.get_dfs_referrals_fn = skel_get_dfs_referrals,
 	.create_dfs_pathat_fn = skel_create_dfs_pathat,
@@ -1313,6 +1316,7 @@ static struct vfs_fn_pointers skel_transparent_fns = {
 	.fchown_fn = skel_fchown,
 	.lchown_fn = skel_lchown,
 	.chdir_fn = skel_chdir,
+	.getwd_fn = skel_getwd,
 	.fntimes_fn = skel_fntimes,
 	.ftruncate_fn = skel_ftruncate,
 	.fallocate_fn = skel_fallocate,

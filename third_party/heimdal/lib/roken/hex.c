@@ -37,8 +37,7 @@
 #include <ctype.h>
 #include "hex.h"
 
-static const char hexchar[16] = {
-    '0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'};
+static const char hexchar[16] = "0123456789ABCDEF";
 
 static inline int
 pos(char c)

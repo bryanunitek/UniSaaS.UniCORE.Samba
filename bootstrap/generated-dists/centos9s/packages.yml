@@ -54,7 +54,6 @@ packages:
   - libunwind-devel
   - liburing-devel
   - libuuid-devel
-  - libxcrypt-devel
   - libxslt
   - lmdb
   - lmdb-devel
@@ -87,6 +86,7 @@ packages:
   - python3-markdown
   - python3-policycoreutils
   - python3-pyasn1
+  - python3-requests
   - python3-setproctitle
   - quota-devel
   - readline-devel

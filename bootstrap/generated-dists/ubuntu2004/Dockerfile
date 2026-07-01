@@ -3,7 +3,7 @@
 # See also bootstrap/config.py
 #
 
-FROM ubuntu:26.04
+FROM ubuntu:20.04
 
 # pass in with --build-arg while build
 ARG SHA1SUM
@@ -11,7 +11,6 @@ RUN [ -n $SHA1SUM ] && echo $SHA1SUM > /sha1sum.txt
 
 ADD *.sh /tmp/
 # need root permission, do it before USER samba
-RUN mv /etc/default/locale /etc/default/locale.before.bootstrap
 RUN /tmp/bootstrap.sh && /tmp/locale.sh
 
 # if ld.gold exists, force link it to ld
