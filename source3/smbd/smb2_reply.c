@@ -1513,7 +1513,25 @@ NTSTATUS rename_internals_fsp(connection_struct *conn,
 			 * Change the case of a file, mark the dst as
 			 * nonexisting.
 			 */
+			char *dst_base_name = NULL;
+
 			SET_STAT_INVALID(smb_fname_dst->st);
+
+			/*
+			 * smb_fname_dst still has the case found on
+			 * disk. Give it the name we rename to, so that
+			 * the open files and notify get the new name.
+			 */
+			dst_base_name = full_path_from_dirfsp_at_basename(
+				smb_fname_dst,
+				dst_dirfsp,
+				smb_fname_dst_rel->base_name);
+			if (dst_base_name == NULL) {
+				status = NT_STATUS_NO_MEMORY;
+				goto out;
+			}
+			TALLOC_FREE(smb_fname_dst->base_name);
+			smb_fname_dst->base_name = dst_base_name;
 		}
 	}
 
@@ -2018,6 +2036,11 @@ NTSTATUS smbd_do_unlocking(struct smb_request *req,
 			return NT_STATUS_INVALID_DEVICE_REQUEST;
 		}
 		return NT_STATUS_INVALID_HANDLE;
+	}
+
+	status = check_any_access_fsp(fsp, FILE_READ_DATA | FILE_WRITE_DATA);
+	if (!NT_STATUS_IS_OK(status)) {
+		return status;
 	}
 
 	if (!lp_locking(fsp->conn->params)) {
