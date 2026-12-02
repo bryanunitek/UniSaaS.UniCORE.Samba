@@ -1697,6 +1697,20 @@ NTSTATUS smbXsrv_session_remove_channel(struct smbXsrv_session *session,
 			tevent_req_set_callback(subreq,
 						smbXsrv_session_remove_channel_done,
 						session);
+
+			/*
+			 * We must not store a global record without
+			 * any channel, [range(1, 1024)] num_channels
+			 * would make it unparsable for others.
+			 *
+			 * The record still contains the last
+			 * channel, which is fine as the session
+			 * is shutting down and
+			 * smbXsrv_session_remove_channel_done()
+			 * will remove the record via
+			 * smbXsrv_session_logoff().
+			 */
+			return NT_STATUS_OK;
 		}
 		need_update = true;
 	}
@@ -2469,6 +2483,32 @@ NTSTATUS smb2srv_session_lookup_client(struct smbXsrv_client *client,
 					  session);
 }
 
+/*
+ * Returns true if session_id belongs to a session of this
+ * process, even if it's already being shut down.
+ */
+bool smb2srv_session_is_local(struct smbXsrv_client *client,
+			      uint64_t session_id)
+{
+	struct smbXsrv_session_table *table = client->session_table;
+	uint32_t local_id = session_id & UINT32_MAX;
+	uint64_t local_zeros = session_id & 0xFFFFFFFF00000000LLU;
+	uint8_t key_buf[SMBXSRV_SESSION_LOCAL_TDB_KEY_SIZE];
+	TDB_DATA key;
+
+	if (local_id == 0 || local_zeros != 0) {
+		return false;
+	}
+
+	if (table == NULL || table->local.db_ctx == NULL) {
+		return false;
+	}
+
+	key = smbXsrv_session_local_id_to_key(local_id, key_buf);
+
+	return dbwrap_exists(table->local.db_ctx, key);
+}
+
 struct smbXsrv_session_global_traverse_state {
 	int (*fn)(struct smbXsrv_session_global0 *, void *);
 	void *private_data;
@@ -2596,7 +2636,7 @@ static struct files_struct *smbXsrv_wait_for_handle_lease_break_fn(
 	struct delay_for_handle_lease_break_state *state = private_data;
 	struct tevent_req *subreq = NULL;
 	struct share_mode_lock *lck = NULL;
-	struct timeval timeout = timeval_current_ofs(OPLOCK_BREAK_TIMEOUT, 0);
+	struct timeval timeout = timeval_current_ofs(OPLOCK_BREAK_TIMEOUT*2, 0);
 	bool match;
 	NTSTATUS status;
 

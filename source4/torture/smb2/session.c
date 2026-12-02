@@ -2318,6 +2318,207 @@ done:
 	return ret;
 }
 
+/*
+ * A session without any channel waits in
+ * smb2srv_session_shutdown_send() until its
+ * pending requests are finished. A bind during
+ * that time should get NT_STATUS_USER_SESSION_DELETED.
+ *
+ * We use a pending read on a share with
+ * 'delay_inject:pread_send = 2000', as async reads
+ * can't be canceled (see [MS-SMB2] 3.3.5.16).
+ */
+static bool test_session_bind_shutdown(struct torture_context *tctx,
+				       struct smb2_tree *tree1)
+{
+	const char *host = torture_setting_string(tctx, "host", NULL);
+	const char *delay_share = torture_setting_string(tctx,
+						"aio_delay_inject_share",
+						NULL);
+	struct cli_credentials *credentials = samba_cmdline_get_creds();
+	NTSTATUS status;
+	TALLOC_CTX *mem_ctx = talloc_new(tctx);
+	char fname[256];
+	struct smb2_create c;
+	struct smb2_read rd;
+	struct smb2_request *rreq = NULL;
+	bool ret = false;
+	struct smb2_transport *transport1 = tree1->session->transport;
+	struct smbcli_options options2;
+	struct smb2_tree *tree2 = NULL;
+	struct smb2_transport *transport2 = NULL;
+	struct smbcli_options options3;
+	struct smb2_tree *tree3 = NULL;
+	struct smb2_transport *transport3 = NULL;
+	struct smb2_session *session2_2 = NULL;
+	struct smb2_session *session2_3 = NULL;
+	uint32_t caps;
+
+	if (delay_share == NULL) {
+		torture_skip(tctx, "torture:aio_delay_inject_share "
+			     "not specified\n");
+	}
+
+	caps = smb2cli_conn_server_capabilities(transport1->conn);
+	if (!(caps & SMB2_CAP_MULTI_CHANNEL)) {
+		torture_skip(tctx, "server doesn't support SMB2_CAP_MULTI_CHANNEL\n");
+	}
+
+	/* Add some random component to the file name. */
+	snprintf(fname, sizeof(fname), "session_bind_shutdown_%s.dat",
+		 generate_random_str(tctx, 8));
+
+	smb2_util_unlink(tree1, fname);
+
+	/*
+	 * Create the file with some content via tree1,
+	 * as writes on the delay share are delayed too.
+	 */
+	status = torture_smb2_testfile(tree1, fname, &c.out.file.handle);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"torture_smb2_testfile failed");
+	status = smb2_util_write(tree1, c.out.file.handle, "data", 0, 4);
+	smb2_util_close(tree1, c.out.file.handle);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_util_write failed");
+
+	/*
+	 * session2 uses its own client guid,
+	 * so it lives in its own smbd.
+	 */
+	options2 = transport1->options;
+	options2.signing = SMB_SIGNING_REQUIRED;
+	options2.client_guid = GUID_random();
+
+	status = smb2_connect(tctx,
+			      host,
+			      delay_share,
+			      tctx->lp_ctx,
+			      lpcfg_resolve_context(tctx->lp_ctx, tctx),
+			      credentials,
+			      &tree2,
+			      tctx->ev,
+			      &options2,
+			      lpcfg_socket_options(tctx->lp_ctx),
+			      lpcfg_gensec_settings(tctx, tctx->lp_ctx)
+			      );
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_connect failed");
+	session2_2 = tree2->session;
+	transport2 = tree2->session->transport;
+	smb2cli_tcon_should_sign(tree2->smbXcli, true);
+
+	/*
+	 * The 3rd connection uses the same client guid
+	 * and ends up in the smbd of session2.
+	 */
+	options3 = transport2->options;
+	options3.only_negprot = true;
+
+	status = smb2_connect(tctx,
+			      host,
+			      delay_share,
+			      tctx->lp_ctx,
+			      lpcfg_resolve_context(tctx->lp_ctx, tctx),
+			      credentials,
+			      &tree3,
+			      tctx->ev,
+			      &options3,
+			      lpcfg_socket_options(tctx->lp_ctx),
+			      lpcfg_gensec_settings(tctx, tctx->lp_ctx)
+			      );
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_connect failed");
+	transport3 = tree3->session->transport;
+
+	session2_3 = smb2_session_channel(transport3,
+					  lpcfg_gensec_settings(tctx, tctx->lp_ctx),
+					  tree2,
+					  session2_2);
+	torture_assert(tctx, session2_3 != NULL, "smb2_session_channel failed");
+
+	c = (struct smb2_create) {
+		.in.desired_access = SEC_RIGHTS_FILE_READ,
+		.in.file_attributes = FILE_ATTRIBUTE_NORMAL,
+		.in.share_access = NTCREATEX_SHARE_ACCESS_MASK,
+		.in.create_disposition = NTCREATEX_DISP_OPEN,
+		.in.impersonation_level = SMB2_IMPERSONATION_ANONYMOUS,
+		.in.fname = fname,
+	};
+	status = smb2_create(tree2, mem_ctx, &c);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_create failed");
+
+	/*
+	 * The read is delayed by 2 seconds.
+	 */
+	rd = (struct smb2_read) {
+		.in.file.handle = c.out.file.handle,
+		.in.length = 4,
+		.in.offset = 0,
+	};
+	rreq = smb2_read_send(tree2, &rd);
+	torture_assert_goto(tctx, rreq != NULL, ret, done,
+			    "smb2_read_send failed");
+
+	/*
+	 * Servers don't necessarily send an interim
+	 * response for the read, so we use an echo
+	 * request in order to make sure the server
+	 * received the read, as the requests on
+	 * a connection are processed in order.
+	 */
+	status = smb2_keepalive(transport2);
+	torture_assert_ntstatus_ok_goto(tctx, status, ret, done,
+					"smb2_keepalive failed");
+	torture_assert_goto(tctx, rreq->state < SMB2_REQUEST_DONE, ret, done,
+			    "read is not pending anymore");
+
+	/*
+	 * Drop the only channel of session2, the session
+	 * shutdown needs to wait for the pending read.
+	 */
+	smbXcli_conn_disconnect(transport2->conn, NT_STATUS_LOCAL_DISCONNECT);
+
+	/*
+	 * Give the server some time to notice the
+	 * disconnect and start the session shutdown,
+	 * the read is still pending for about 1.5 seconds.
+	 */
+	smb_msleep(500);
+
+	/*
+	 * session2 is still waiting for the pending read,
+	 * a bind to it should fail as it's already deleted.
+	 */
+	status = smb2_session_setup_spnego(session2_3,
+					   credentials,
+					   0 /* previous_session_id */);
+	torture_assert_ntstatus_equal_goto(tctx, status,
+					   NT_STATUS_USER_SESSION_DELETED,
+					   ret, done,
+					   "smb2_session_setup_spnego failed");
+
+	ret = true;
+done:
+	if (transport3 != NULL) {
+		smbXcli_conn_disconnect(transport3->conn,
+					NT_STATUS_LOCAL_DISCONNECT);
+	}
+	if (transport2 != NULL) {
+		smbXcli_conn_disconnect(transport2->conn,
+					NT_STATUS_LOCAL_DISCONNECT);
+	}
+
+	smb2_util_unlink(tree1, fname);
+
+	talloc_free(tree1);
+
+	talloc_free(mem_ctx);
+
+	return ret;
+}
+
 static bool test_session_bind_auth_mismatch(struct torture_context *tctx,
 					    struct smb2_tree *tree1,
 					    const char *testname,
@@ -6226,6 +6427,7 @@ struct torture_suite *torture_smb2_session_init(TALLOC_CTX *ctx)
 				      test_session_expire_disconnect);
 	torture_suite_add_1smb2_test(suite, "bind1", test_session_bind1);
 	torture_suite_add_1smb2_test(suite, "bind2", test_session_bind2);
+	torture_suite_add_1smb2_test(suite, "bind_shutdown", test_session_bind_shutdown);
 	torture_suite_add_1smb2_test(suite, "bind_invalid_auth", test_session_bind_invalid_auth);
 	torture_suite_add_1smb2_test(suite, "bind_different_user", test_session_bind_different_user);
 	torture_suite_add_1smb2_test(suite, "bind_negative_smb202", test_session_bind_negative_smb202);
